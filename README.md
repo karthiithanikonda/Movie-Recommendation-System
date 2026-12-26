@@ -76,7 +76,7 @@ backend/        FastAPI server
   recommender.py  suggestions and reasons
   store.py        accounts, ratings and watchlists (SQLite)
   main.py         API and security rules
-  tests/          54 automatic tests
+  tests/          automatic tests
 frontend/       HTML, CSS and JavaScript, with no build step
 data/           the movie dataset
 notebooks/      the first version
@@ -98,11 +98,12 @@ scripts/        the quality measurement
 
 ```bash
 pip install -r requirements-dev.txt
+playwright install chromium
 pytest
 ruff check .
 ```
 
-GitHub runs them on Windows and Linux after every change.
+There are 124 test cases, 22 of them in a real browser. [TEST_CASES.md](TEST_CASES.md) lists each one with its result. GitHub runs them on Windows and Linux after every change.
 
 ## Security
 
