@@ -7,6 +7,8 @@ A web app that suggests movies. Pick up to five movies you love, and it finds si
 ## What it does
 
 - **Suggestions from one to five movies**, each with reasons such as "Also directed by Christopher Nolan"
+- **Narrow the suggestions** by genre, year and length, and copy a link to share the list
+- **Surprise me** opens a random well-rated movie, and each movie has a trailer link
 - **Search** for movies and people. Small spelling mistakes are fine: "inceptoin" finds Inception
 - **Browse** by genre, decade, rating and language
 - **Movie pages** with the story, cast, director, budget and similar movies
@@ -47,7 +49,8 @@ The app draws its own posters. To show real ones, get a free key from [TMDB](htt
 1. Eight fields of each movie become numbers with TF-IDF, one field at a time: title, genres, keywords, story, tagline, cast, director and writers. Names stay whole, so "Tom Hanks" does not match "Tom Hardy".
 2. Each field has a weight. The weighted fields form one vector for each movie.
 3. Cosine similarity finds the closest movies. Well-known and well-rated movies get a small lift.
-4. For several movies, the app averages the similarities. A low rating pushes similar movies down.
+4. One director gets at most three places near the top, so the list has variety.
+5. For several movies, the app averages the similarities. A low rating pushes similar movies down.
 
 The [notebook](notebooks/movies_recommendation.ipynb) is the first version of this project. It joins all fields into one text and compares that.
 
@@ -58,8 +61,8 @@ I compared both with real ratings from [MovieLens](https://grouplens.org/dataset
 | Method | Liked per 10 shown | At least one liked | Different movies shown |
 | --- | --- | --- | --- |
 | Notebook (first version) | 0.51 | 32.1% | 3,389 |
-| App, similarity only | 0.67 | 38.7% | 3,299 |
-| **App** | **1.24** | **57.5%** | **2,266** |
+| App, similarity only | 0.62 | 37.4% | 3,363 |
+| **App** | **1.30** | **59.5%** | **2,236** |
 | Most-voted movies for everyone | 0.92 | 32.0% | 11 |
 
 - The weights were chosen with one half of the people. These numbers come from the other half: 299 people and 2,894 starting movies.
@@ -91,6 +94,7 @@ scripts/        the quality measurement
 | `GET /api/movies` | Filtered list, in pages |
 | `GET /api/movies/{id}` | One movie and similar movies |
 | `POST /api/mix` | Suggestions from one to five movies |
+| `GET /api/surprise` | A random well-rated movie |
 | `POST /api/register`, `/api/login`, `/api/logout` | Accounts |
 | `GET /api/me/library` | Watchlist, ratings and personal suggestions |
 
@@ -103,7 +107,7 @@ pytest
 ruff check .
 ```
 
-There are 124 test cases, 22 of them in a real browser. [TEST_CASES.md](TEST_CASES.md) lists each one with its result. GitHub runs them on Windows and Linux after every change.
+There are 134 test cases, 25 of them in a real browser. [TEST_CASES.md](TEST_CASES.md) lists each one with its result. GitHub runs them on Windows and Linux after every change.
 
 ## Security
 

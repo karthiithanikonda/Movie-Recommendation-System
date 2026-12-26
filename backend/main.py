@@ -1,5 +1,6 @@
 """The web server: JSON API under /api, and the front end for every other address."""
 
+import random
 import re
 import threading
 import time
@@ -9,6 +10,7 @@ from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
 import httpx
+import numpy as np
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
@@ -56,6 +58,9 @@ class Stars(BaseModel):
 
 class Mix(BaseModel):
     movies: list[int] = Field(min_length=1, max_length=5)
+    genre: str = ""
+    year_from: int | None = Field(None, ge=1900, le=2100)
+    max_runtime: int | None = Field(None, ge=1, le=1000)
 
 
 class Attempts:
@@ -244,9 +249,26 @@ def create_app(
 
     @app.post("/api/mix")
     def mix(body: Mix):
-        """Recommendations from one to five movies together."""
+        """Recommendations from one to five movies together, narrowed if asked."""
         tastes = {movie(i).index: 1.0 for i in body.movies}
-        return {"movies": recommender.for_tastes(tastes)}
+        allowed = None
+        if body.genre or body.year_from or body.max_runtime:
+            allowed = np.array(
+                [
+                    (not body.genre or body.genre in m.genres)
+                    and (not body.year_from or (m.year or 0) >= body.year_from)
+                    and (not body.max_runtime or 0 < (m.runtime or 0) <= body.max_runtime)
+                    for m in catalogue.movies
+                ]
+            )
+        return {"movies": recommender.for_tastes(tastes, allowed=allowed)}
+
+    surprises = [m for m in catalogue.movies if m.votes >= 300 and m.rating >= 7]
+
+    @app.get("/api/surprise")
+    def surprise():
+        """One random movie that many people rated well."""
+        return random.choice(surprises).card()
 
     @app.get("/api/posters/{movie_id}")
     def poster(found: AnyMovie):

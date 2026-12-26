@@ -44,13 +44,43 @@ export async function home(params, signal) {
   ]);
   let picks = picked.filter(Boolean);
   const chosen = h("ul", { class: "picks", "aria-label": "Movies you picked" });
-  const results = h("div", { "aria-live": "polite" });
+  const results = h("div");
   const shelves = h("div", {}, page.shelves.map(shelf));
   let run = 0;
 
+  const choice = (label, name, options) => {
+    const box = h("select", { name, onchange: () => update() }, options.map(([value, text]) => h("option", { value }, text)));
+    box.value = params.get(name) || "";
+    if (box.selectedIndex < 0) box.value = "";
+    return { box, field: h("label", {}, label, box) };
+  };
+  const genre = choice("Genre", "genre", [["", "Any genre"], ...state.meta.genres.map((g) => [g, g])]);
+  const since = choice("Released", "since", [["", "Any year"], ...[2010, 2000, 1990, 1980].map((y) => [String(y), `${y} or later`])]);
+  const length = choice("Length", "length", [["", "Any length"], ["90", "Up to 1 h 30 min"], ["120", "Up to 2 hours"], ["150", "Up to 2 h 30 min"]]);
+  const copy = h("button", { type: "button", class: "button", onclick: async () => {
+    try {
+      await navigator.clipboard.writeText(location.href);
+      toast("Link copied");
+    } catch {
+      toast("Can't copy here. Copy the address from the top of the browser.");
+    }
+  } }, "Copy link to this list");
+  const list = h("div", { "aria-live": "polite" });
+  const panel = h("section", {}, h("h2", {}, "Watch next"),
+    h("form", { class: "filters", "aria-label": "Narrow the suggestions", onsubmit: (e) => e.preventDefault() },
+      genre.field, since.field, length.field, copy),
+    list);
+
   async function update(save = true) {
     const mine = ++run;
-    if (save) history.replaceState(null, "", picks.length ? `/?mix=${picks.map((m) => m.id).join(",")}` : "/");
+    if (save) {
+      const query = new URLSearchParams();
+      if (picks.length) {
+        query.set("mix", picks.map((m) => m.id).join(","));
+        for (const { box } of [genre, since, length]) if (box.value) query.set(box.name, box.value);
+      }
+      history.replaceState(null, "", picks.length ? `/?${query}`.replaceAll("%2C", ",") : "/");
+    }
     chosen.replaceChildren(
       ...picks.map((m) => h("li", {},
         poster(m, { image: state.meta.posters }),
@@ -63,10 +93,16 @@ export async function home(params, signal) {
     );
     if (!picks.length) return results.replaceChildren();
     try {
-      const { movies } = await post("/mix", { movies: picks.map((m) => m.id) });
+      const { movies } = await post("/mix", {
+        movies: picks.map((m) => m.id),
+        genre: genre.box.value,
+        year_from: Number(since.box.value) || null,
+        max_runtime: Number(length.box.value) || null,
+      });
       if (mine !== run) return;
       if (picks.length === 1) movies.forEach((m) => (m.reasons = m.reasons.slice(1)));
-      results.replaceChildren(h("section", {}, h("h2", {}, "Watch next"), grid(movies)));
+      list.replaceChildren(movies.length ? grid(movies) : h("p", {}, "No similar movie fits these choices. Try a wider one."));
+      if (!panel.isConnected) results.replaceChildren(panel);
     } catch (error) {
       if (mine === run) results.replaceChildren(h("p", { class: "error" }, error.message));
     }
@@ -79,6 +115,14 @@ export async function home(params, signal) {
     update();
   };
 
+  const surprise = async () => {
+    try {
+      state.go(`/movie/${(await get("/surprise")).id}`);
+    } catch (error) {
+      toast(error.message);
+    }
+  };
+
   await update(false);
   return {
     title: "Home",
@@ -88,6 +132,7 @@ export async function home(params, signal) {
           h("h1", {}, "What did you love watching?"),
           h("p", {}, `Pick up to five movies. You get suggestions from ${state.meta.movies.toLocaleString("en")} movies, with the reason for each one.`),
           searchBox({ label: "Add a movie you love", placeholder: "Type a movie, like Inception", onMovie: add }),
+          h("button", { type: "button", class: "link", onclick: surprise }, "Not sure? Surprise me with a good movie"),
         ),
         chosen,
       ),
@@ -232,6 +277,10 @@ export async function movie(id, signal) {
           h("div", { class: "actions" },
             watchButton(m, mine?.watchlist),
             h("a", { class: "button", href: `/?mix=${m.id}` }, "Mix with other movies"),
+            h("a", {
+              class: "button", target: "_blank", rel: "noopener noreferrer",
+              href: `https://www.youtube.com/results?${new URLSearchParams({ search_query: `${m.title} ${m.year || ""} trailer` })}`,
+            }, "Find trailer on YouTube"),
           ),
           starPicker(m, mine?.stars || null),
           h("dl", {},

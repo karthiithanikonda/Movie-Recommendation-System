@@ -8,6 +8,8 @@ The weights were chosen with scripts/evaluate.py.
 
 from __future__ import annotations
 
+from collections import Counter
+
 import numpy as np
 from scipy.sparse import csr_matrix, hstack
 from sklearn.feature_extraction.text import TfidfVectorizer
@@ -26,6 +28,7 @@ WEIGHTS = {
     "writers": 0.5,
 }
 QUALITY_LIFT = 0.2
+PER_DIRECTOR = 3
 
 
 def _names(values: list[str]) -> list[str]:
@@ -37,7 +40,13 @@ def _identity(value):
 
 
 class Recommender:
-    def __init__(self, catalogue: Catalogue, weights=None, quality_lift=QUALITY_LIFT):
+    def __init__(
+        self,
+        catalogue: Catalogue,
+        weights=None,
+        quality_lift=QUALITY_LIFT,
+        per_director=PER_DIRECTOR,
+    ):
         self.catalogue = catalogue
         movies = catalogue.movies
         weights = weights or WEIGHTS
@@ -52,6 +61,7 @@ class Recommender:
         score = np.array([m.score for m in movies])
         self.quality = (votes / votes.max() + (score - score.min()) / np.ptp(score)) / 2
         self.quality_lift = quality_lift
+        self.per_director = per_director
 
         words = TfidfVectorizer(stop_words="english")
         words.fit([m.keywords for m in movies])
@@ -71,14 +81,29 @@ class Recommender:
             stop_words="english", min_df=minimum, sublinear_tf=True
         ).fit_transform(texts)
 
-    def _rank(self, similarity: np.ndarray, exclude: set[int], limit: int):
+    def _rank(self, similarity: np.ndarray, exclude: set[int], limit: int, allowed=None):
+        """The best movies in order, as (index, similarity).
+
+        One director can fill the whole list (eight Nolan movies for "Inception"), so after
+        `per_director` movies the others by that director wait until the end.
+        """
         total = similarity + self.quality_lift * self.quality
         total[similarity <= 0] = -np.inf
         total[list(exclude)] = -np.inf
-        limit = min(limit, len(total) - 1)
-        top = np.argpartition(-total, limit)[:limit]
+        if allowed is not None:
+            total[~allowed] = -np.inf
+        pool = min(limit * 3 + 20, len(total) - 1)
+        top = np.argpartition(-total, pool)[:pool]
         top = top[np.argsort(-total[top], kind="stable")]
-        return [(int(i), float(similarity[i])) for i in top if np.isfinite(total[i])]
+        first, later, seen = [], [], Counter()
+        for i in top:
+            if not np.isfinite(total[i]):
+                break
+            director = self.catalogue.movies[i].director
+            seen[director] += 1
+            crowded = director and seen[director] > self.per_director
+            (later if crowded else first).append((int(i), float(similarity[i])))
+        return (first + later)[:limit]
 
     def ranked(self, movie: Movie, limit: int) -> list[tuple[int, float]]:
         """The closest movies as (index, similarity)."""
@@ -92,10 +117,15 @@ class Recommender:
         ]
 
     def for_tastes(
-        self, tastes: dict[int, float], exclude: set[int] = frozenset(), limit: int = 24
+        self,
+        tastes: dict[int, float],
+        exclude: set[int] = frozenset(),
+        limit: int = 24,
+        allowed=None,
     ) -> list[dict]:
         """Recommend from several movies. `tastes` maps a movie index to how much it was
-        liked; a negative number pushes similar movies down."""
+        liked; a negative number pushes similar movies down. `allowed` is an optional
+        true/false array with one entry for each movie."""
         if not tastes:
             return []
         indexes = list(tastes)
@@ -103,7 +133,7 @@ class Recommender:
         each = (self.features[indexes] @ self._by_feature).toarray()
         similarity = weights @ each / np.abs(weights).sum()
         results = []
-        for i, s in self._rank(similarity, set(indexes) | set(exclude), limit):
+        for i, s in self._rank(similarity, set(indexes) | set(exclude), limit, allowed):
             closest = indexes[int(np.argmax(weights * each[:, i]))]
             source, target = self.catalogue.movies[closest], self.catalogue.movies[i]
             because = [f"Because you like {source.title}", *self.reasons(source, target)]

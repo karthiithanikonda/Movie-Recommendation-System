@@ -167,6 +167,42 @@ def test_a_movie_with_no_information_does_not_break(client, catalogue):
     assert client.get(f"/api/movies/{poorest.id}").status_code == 200
 
 
+def test_one_director_does_not_fill_the_list(client, catalogue):
+    inception = catalogue.search("inception", 1)[0]
+    movies = client.get(f"/api/movies/{inception.id}/similar?limit=10").json()["movies"]
+    assert sum(m["director"] == "Christopher Nolan" for m in movies) == 3
+
+
+@pytest.mark.parametrize(
+    "choice",
+    [
+        {"genre": "Comedy"},
+        {"year_from": 2010},
+        {"max_runtime": 90},
+        {"genre": "Animation", "year_from": 2000, "max_runtime": 100},
+    ],
+)
+def test_suggestions_can_be_narrowed(client, catalogue, choice):
+    body = {"movies": [IRON_MAN, TOY_STORY]} | choice
+    movies = client.post("/api/mix", json=body).json()["movies"]
+    assert len(movies) == 24
+    for m in (catalogue.by_id[m["id"]] for m in movies):
+        assert choice.get("genre", m.genres[0]) in m.genres
+        assert m.year >= choice.get("year_from", 0)
+        assert 0 < m.runtime <= choice.get("max_runtime", 999)
+
+
+def test_narrowing_to_nothing_gives_an_empty_list(client):
+    body = {"movies": [IRON_MAN], "genre": "Western", "max_runtime": 1}
+    assert client.post("/api/mix", json=body).json() == {"movies": []}
+
+
+def test_surprise_is_a_well_rated_movie(client):
+    found = [client.get("/api/surprise").json() for _ in range(20)]
+    assert all(m["rating"] >= 7 and m["votes"] >= 300 for m in found)
+    assert len({m["id"] for m in found}) > 5
+
+
 # ---------- accounts and safety ----------
 
 

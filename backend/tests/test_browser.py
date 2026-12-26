@@ -99,6 +99,34 @@ def test_picks_survive_reload_and_back(page):
     sync_api.expect(page.locator(".picks button")).to_have_count(2)
 
 
+def test_narrowed_suggestions_stay_in_the_link(page):
+    page.goto("/?mix=1726")
+    page.get_by_label("Genre").select_option("Comedy")
+    page.wait_for_url("**genre=Comedy**")
+    page.get_by_label("Released").select_option("2000")
+    page.wait_for_url("**since=2000**")
+    page.reload()
+    sync_api.expect(page.get_by_label("Genre")).to_have_value("Comedy")
+    sync_api.expect(page.get_by_label("Released")).to_have_value("2000")
+    sync_api.expect(page.locator(".grid .card")).to_have_count(24)
+
+
+def test_copy_link(page):
+    page.context.grant_permissions(["clipboard-read", "clipboard-write"])
+    page.goto("/?mix=1726,862")
+    page.get_by_role("button", name="Copy link to this list").click()
+    sync_api.expect(page.locator("#toast")).to_have_text("Link copied")
+    assert page.evaluate("navigator.clipboard.readText()").endswith("/?mix=1726,862")
+
+
+def test_surprise_opens_a_movie_with_a_trailer_link(page):
+    page.goto("/")
+    page.get_by_role("button", name="Surprise me").click()
+    page.wait_for_url("**/movie/*")
+    link = page.get_by_role("link", name="Find trailer on YouTube").get_attribute("href")
+    assert link.startswith("https://www.youtube.com/results?search_query=")
+
+
 def test_only_five_movies_can_be_picked(page):
     page.goto("/?mix=27205,603,862,1726,19995")
     box = page.get_by_role("combobox", name="Add a movie you love")
